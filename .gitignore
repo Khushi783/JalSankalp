@@ -1,0 +1,28 @@
+node_modules/
+dist/
+.env
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Dependencies
+node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Build files
+dist/
+build/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Uploaded user data
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Editor files
+.vscode/

@@ -12,3 +12,18 @@ api.interceptors.response.use(r => r, err => {
   return Promise.reject(err);
 });
 export const errorText = (e: unknown) => (axios.isAxiosError(e) && e.response?.data?.message) || 'Cannot reach the server. Is the backend running?';
+
+export interface AIAnalysisResult {
+  category: string;
+  severity: 'Low' | 'Medium' | 'High';
+  summary: string;
+  suggested_action: string;
+}
+
+export const analyzeComplaint = async (complaintId: number) => {
+  const response = await api.post(
+    `/ai/${complaintId}/analyze`
+  );
+
+  return response.data.result as AIAnalysisResult;
+};

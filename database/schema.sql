@@ -1,4 +1,4 @@
-DROP DATABASE IF EXISTS jalsankalp_db;
+
 CREATE DATABASE jalsankalp_db;
 USE jalsankalp_db;
 

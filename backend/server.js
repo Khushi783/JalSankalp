@@ -7,6 +7,9 @@ app.use(cors({ origin: process.env.CLIENT_URL }), express.json());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/complaints', require('./routes/complaintRoutes'));
+app.use('/api/admin', require('./routes/adminRoutes'));
+app.use('/api/worker', require('./routes/workerRoutes'));
+app.use('/api/ai', require('./routes/aiRoutes'));
 app.use((err, req, res, next) => {
   console.error(err);
   const upload = err.name === 'MulterError' || err.status === 400;

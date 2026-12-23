@@ -3,11 +3,13 @@ import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
 import Auth from './pages/Auth';
+import ForgotPassword from './pages/ForgotPassword';
 import Dashboard from './pages/Dashboard';
 import Report from './pages/Report';
 import Profile from './pages/Profile';
 import AdminDashboard from './pages/AdminDashboard';
 import WorkerDashboard from './pages/WorkerDashboard';
+import Notifications from './pages/Notifications';
 import { api } from './services/api';
 
 export default function App() {
@@ -49,6 +51,7 @@ export default function App() {
       {user ? <>
         <Link to="/">Dashboard</Link>
         {role === 'user' && <Link to="/report">Report issue</Link>}
+        <Link to="/notifications">Notifications</Link>
         <Link to="/profile">My Profile</Link>
         <button onClick={logout}>Log out</button>
       </> : <>
@@ -63,11 +66,13 @@ export default function App() {
         <Route path="/report" element={
           user && role === 'user' ? <Report /> : <Navigate to="/" />
         } />
+        <Route path="/notifications" element={user ? <Notifications /> : <Navigate to="/login" />} />
         <Route path="/profile" element={
           user ? <Profile /> : <Navigate to="/login" />
         } />
         <Route path="/login" element={<Auth key="login" />} />
         <Route path="/register" element={<Auth key="register" register />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </main>

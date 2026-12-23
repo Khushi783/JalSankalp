@@ -92,7 +92,8 @@ exports.register = async (req, res) => {
       if (field === 'latitude') return lat;
       if (field === 'longitude') return lng;
 
-      return String(req.body[field]).trim();
+      const value = String(req.body[field]).trim();
+      return field === 'email' ? value.toLowerCase() : value;
     });
 
     const hash = await bcrypt.hash(password, 10);
@@ -131,7 +132,7 @@ exports.login = async (req, res) => {
 
   const [[user]] = await db.execute(
     'SELECT id, password, role FROM users WHERE email = ?',
-    [email]
+    [String(email).trim().toLowerCase()]
   );
 
   if (!user || !(await bcrypt.compare(password, user.password))) {
@@ -219,4 +220,26 @@ exports.updateProfile = async (req, res) => {
     message: 'Profile updated successfully.',
     user
   });
+};
+
+
+// Admin self-registration is protected by a server-side invitation code.
+// The code is never bundled into the frontend and must be configured privately.
+exports.registerAdmin = async (req, res) => {
+  try {
+    const { full_name, email, phone, password, confirm_password, admin_registration_code } = req.body || {};
+    const expectedCode = process.env.ADMIN_REGISTRATION_CODE;
+    if (!expectedCode) return res.status(503).json({ message: 'Admin self-registration is disabled. Ask an existing administrator to create your account.' });
+    if (!admin_registration_code || admin_registration_code !== expectedCode) return res.status(403).json({ message: 'Invalid administrator invitation code.' });
+    if (!String(full_name || '').trim() || !/^\S+@\S+\.\S+$/.test(String(email || '')) || !/^\d{10}$/.test(String(phone || '')) || !password || password.length < 10 || password !== confirm_password) {
+      return res.status(400).json({ message: 'Enter a name, valid email, 10-digit phone, matching passwords (at least 10 characters).' });
+    }
+    const hash = await bcrypt.hash(password, 12);
+    await db.execute(`INSERT INTO users (full_name, email, phone, role, password) VALUES (?, ?, ?, 'admin', ?)`, [String(full_name).trim(), String(email).trim().toLowerCase(), String(phone), hash]);
+    return res.status(201).json({ message: 'Administrator account registered. You can now log in.' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: 'This email is already registered.' });
+    console.error('Admin registration error:', err);
+    return res.status(500).json({ message: 'Admin registration failed.' });
+  }
 };

@@ -29,21 +29,23 @@ const similarity = (a, b) => {
 
 exports.findMatch = async (conn, complaint) => {
   const radius = Number(
-    process.env.DUPLICATE_RADIUS_METERS || 50
+    process.env.DUPLICATE_RADIUS_METERS || 200
   );
 
   const [rows] = await conn.execute(
-    `SELECT id, description, latitude, longitude
+    `SELECT id, user_id, description, latitude, longitude
      FROM complaints
      WHERE category = ?
-       AND status IN ('Pending', 'Assigned', 'In Progress')
+       AND status IN ('Pending', 'Assigned', 'In Progress', 'Pending Verification')
      ORDER BY id ASC
      FOR UPDATE`,
     [complaint.category]
   );
 
-  let bestMatch = null;
-  let bestScore = 0;
+  let mergeMatch = null;
+  let userDuplicate = null;
+  let bestMergeScore = 0;
+  let bestUserScore = 0;
 
   for (const row of rows) {
     const distance = haversine(
@@ -58,18 +60,17 @@ exports.findMatch = async (conn, complaint) => {
       row.description
     );
 
-    if (distance <= radius && score >= 0.2 && score > bestScore) {
-      bestMatch = {
-        id: row.id,
-        distance,
-        similarity: score
-      };
-
-      bestScore = score;
+    if (score < 0.2) continue;
+    if (Number(row.user_id) !== Number(complaint.user_id) && distance <= radius && score > bestMergeScore) {
+      mergeMatch = { id: row.id, distance, similarity: score, type: 'merge_other_user' };
+      bestMergeScore = score;
+    } else if (Number(row.user_id) === Number(complaint.user_id) && distance > radius && score > bestUserScore) {
+      userDuplicate = { id: row.id, distance, similarity: score, type: 'same_user_different_location' };
+      bestUserScore = score;
     }
   }
 
-  return bestMatch;
+  return mergeMatch || userDuplicate;
 };
 
 exports.saveMatch = async (conn, complaintId, match) => {

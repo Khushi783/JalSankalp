@@ -8,11 +8,17 @@ const adminController = require('../controllers/adminController');
 // All routes require Admin login
 router.use(authMiddleware, adminMiddleware);
 
+// Read-only database monitor (admin-only; route-level auth applies above)
+router.get('/database/overview', adminController.databaseOverview);
+router.get('/database/tables/:table', adminController.databaseTableRows);
+
 // Complaint management
 router.get('/complaints', adminController.allComplaints);
 
 // Worker management and assignment
 router.get('/workers', adminController.getWorkers);
+router.post('/workers', adminController.createWorker);
+router.put('/workers/:workerId/departments', adminController.updateWorkerDepartments);
 router.post('/admins', adminController.createAdmin);
 router.put(
   '/complaints/:complaintId/assign',

@@ -14,6 +14,12 @@ const CATEGORIES = [
   'Other'
 ];
 
+
+exports.listCategories = async (req, res) => {
+  const [rows] = await db.execute('SELECT name FROM categories ORDER BY name');
+  res.json(rows.length ? rows.map(row => row.name) : CATEGORIES);
+};
+
 exports.create = async (req, res) => {
   const b = req.body || {};
   const latitude = parseFloat(b.latitude);
@@ -23,7 +29,7 @@ exports.create = async (req, res) => {
     !b.title?.trim() ||
     !b.description?.trim() ||
     !b.address?.trim() ||
-    !CATEGORIES.includes(b.category) ||
+    !String(b.category || '').trim() ||
     !Number.isFinite(latitude) ||
     !Number.isFinite(longitude) ||
     Math.abs(latitude) > 90 ||
@@ -36,6 +42,12 @@ exports.create = async (req, res) => {
     });
   }
 
+  const [configuredCategories] = await db.execute('SELECT id FROM categories WHERE name = ? LIMIT 1', [b.category]);
+  if (!CATEGORIES.includes(b.category) && !configuredCategories.length) {
+    if (req.file) await fs.unlink(req.file.path);
+    return res.status(400).json({ message: 'Please select a valid complaint category.' });
+  }
+
   const conn = await db.getConnection();
 
   try {
@@ -45,7 +57,8 @@ exports.create = async (req, res) => {
       category: b.category,
       description: b.description.trim(),
       latitude,
-      longitude
+      longitude,
+      user_id: req.user.id
     };
 
     // Check whether this issue already exists nearby.
@@ -54,8 +67,8 @@ exports.create = async (req, res) => {
     let complaintId;
     let merged = false;
 
-    if (match) {
-      // Attach this user's report to the existing main complaint.
+    if (match?.type === 'merge_other_user') {
+      // Same nearby issue reported by another citizen: attach it to the main complaint.
       complaintId = match.id;
       merged = true;
 
@@ -110,6 +123,9 @@ exports.create = async (req, res) => {
       );
 
       complaintId = result.insertId;
+      if (match?.type === 'same_user_different_location') {
+        await duplicates.saveMatch(conn, complaintId, match);
+      }
 
       // Save the first reporter's details too.
       await conn.execute(
@@ -133,13 +149,12 @@ exports.create = async (req, res) => {
         `INSERT INTO locations
           (user_id, complaint_id, address, latitude, longitude)
          VALUES (?, ?, ?, ?, ?)`,
-        [
-          req.user.id,
-          complaintId,
-          b.address.trim(),
-          latitude,
-          longitude
-        ]
+        [req.user.id, complaintId, b.address.trim(), latitude, longitude]
+      );
+      await conn.execute(
+        `INSERT INTO complaint_status_history (complaint_id, previous_status, new_status, changed_by, remarks)
+         VALUES (?, NULL, 'Pending', ?, 'Complaint registered by citizen.')`,
+        [complaintId, req.user.id]
       );
     }
 
@@ -147,10 +162,13 @@ exports.create = async (req, res) => {
 
     return res.status(merged ? 200 : 201).json({
       message: merged
-        ? 'Your report has been added to an existing complaint.'
-        : 'Complaint submitted successfully.',
+        ? 'Your report has been added to an existing nearby complaint.'
+        : match?.type === 'same_user_different_location'
+          ? 'Complaint submitted. A possible repeat issue at a different location was flagged for review.'
+          : 'Complaint submitted successfully.',
       id: complaintId,
-      merged
+      merged,
+      possibleDuplicate: match?.type === 'same_user_different_location'
     });
 
   } catch (err) {
@@ -177,19 +195,39 @@ exports.create = async (req, res) => {
 // Show complaints reported by this user,
 // including complaints merged into another user's complaint.
 exports.mine = async (req, res) => {
+  try {
   const [rows] = await db.execute(
-    `SELECT DISTINCT c.*
+    `SELECT DISTINCT c.id, c.user_id, c.title, c.description, c.category, c.image,
+       c.address, c.latitude, c.longitude, c.status, c.created_at, c.updated_at,
+       c.assigned_worker_id, c.assigned_at, c.priority, c.deadline_days, c.deadline_at,
+       c.verified_by, c.verified_at, worker.full_name AS assigned_worker_name,
+       CASE WHEN c.status = 'Resolved' THEN c.resolution_image ELSE NULL END AS user_resolution_image,
+       CASE WHEN c.status = 'Resolved' THEN c.completion_remarks ELSE NULL END AS user_completion_remarks
      FROM complaints c
      LEFT JOIN complaint_reports cr
        ON cr.complaint_id = c.id
+     LEFT JOIN users worker ON worker.id = c.assigned_worker_id
      WHERE c.user_id = ? OR cr.user_id = ?
      ORDER BY c.id DESC`,
     [req.user.id, req.user.id]
   );
 
   res.json(rows);
+  } catch (err) {
+    console.error('User dashboard complaints query failed:', err.code, err.sqlMessage || err.message);
+    throw err;
+  }
 };
 
+
+exports.timeline = async (req, res) => {
+  const complaintId = Number(req.params.id);
+  if (!Number.isInteger(complaintId) || complaintId <= 0) return res.status(400).json({ message: 'Invalid complaint ID.' });
+  const [owned] = await db.execute(`SELECT c.id FROM complaints c LEFT JOIN complaint_reports cr ON cr.complaint_id = c.id WHERE c.id = ? AND (c.user_id = ? OR cr.user_id = ?) LIMIT 1`, [complaintId, req.user.id, req.user.id]);
+  if (!owned.length) return res.status(404).json({ message: 'Complaint not found.' });
+  const [rows] = await db.execute(`SELECT h.previous_status, h.new_status, h.remarks, h.created_at, u.full_name AS changed_by_name, u.role AS changed_by_role FROM complaint_status_history h LEFT JOIN users u ON u.id = h.changed_by WHERE h.complaint_id = ? ORDER BY h.created_at ASC, h.id ASC`, [complaintId]);
+  res.json(rows);
+};
 
 exports.deleteImage = async (req, res) => {
   const complaintId = Number(req.params.id);

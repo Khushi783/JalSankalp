@@ -71,6 +71,7 @@ export default function MapPicker(props: {
   onAddressChange?: (address: string) => void;
 }) {
   const [detectedAddress, setDetectedAddress] = useState('');
+  const [suggestions, setSuggestions] = useState<Array<{ display_name: string; lat: string; lon: string }>>([]);
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -91,7 +92,7 @@ export default function MapPicker(props: {
         setSearching(true);
 
         const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`,
+          `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&q=${encodeURIComponent(query)}`,
           { signal: controller.signal }
         );
 
@@ -102,18 +103,10 @@ export default function MapPicker(props: {
         const results = await response.json();
 
         if (results.length > 0) {
-          lastReverseAddress.current = results[0].display_name;
-
-          props.onChange({
-            latitude: Number(results[0].lat),
-            longitude: Number(results[0].lon)
-          });
-
-          setDetectedAddress(results[0].display_name);
+          setSuggestions(results);
         } else {
-          setDetectedAddress(
-            'Location not found. Try a more complete address.'
-          );
+          setSuggestions([]);
+          setDetectedAddress('Location not found. Try a more complete address.');
         }
       } catch (error) {
         if ((error as Error).name !== 'AbortError') {
@@ -160,6 +153,7 @@ export default function MapPicker(props: {
         const result = data.display_name || 'Address not found';
 
         lastReverseAddress.current = result;
+        setSuggestions([]);
         setDetectedAddress(result);
         props.onAddressChange?.(result);
       } catch (error) {
@@ -182,6 +176,14 @@ export default function MapPicker(props: {
     props.value?.longitude,
     props.onAddressChange
   ]);
+
+  const chooseSuggestion = (item: { display_name: string; lat: string; lon: string }) => {
+    lastReverseAddress.current = item.display_name;
+    setSuggestions([]);
+    setDetectedAddress(item.display_name);
+    props.onAddressChange?.(item.display_name);
+    props.onChange({ latitude: Number(item.lat), longitude: Number(item.lon) });
+  };
 
   return (
     <div>
@@ -211,7 +213,8 @@ export default function MapPicker(props: {
         <Pin value={props.value} onChange={props.onChange} />
       </MapContainer>
 
-      {searching && <p>Searching for your address...</p>}
+      {searching && <p>Searching for matching locations...</p>}
+      {suggestions.length > 0 && <div className="location-suggestions" role="listbox">{suggestions.map((item, index) => <button type="button" className="location-suggestion" key={`${item.lat}-${item.lon}-${index}`} onClick={() => chooseSuggestion(item)}>{item.display_name}</button>)}</div>}
       {loading && <p>Detecting selected location...</p>}
 
       {props.value && (

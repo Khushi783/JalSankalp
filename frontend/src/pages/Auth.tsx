@@ -42,6 +42,11 @@ export default function Auth({ register }: { register?: boolean }) {
 
     try {
       if (register) {
+        if (selectedRole === 'admin') {
+          await api.post('/auth/register-admin', data);
+          go('/login');
+          return;
+        }
         if (!point) {
           setError('Please select your location on the map.');
           return;
@@ -112,31 +117,42 @@ export default function Auth({ register }: { register?: boolean }) {
         {register ? 'Create your account' : 'Log in to JalSankalp'}
       </h1>
 
-      <label>
-        {register ? 'Create account as' : 'Login as'}
-
-        <select
-          value={selectedRole}
-          onChange={e => setSelectedRole(e.target.value)}
-        >
-          <option value="user">User</option>
-          <option value="admin">Admin</option>
-          <option value="worker">Worker</option>
-        </select>
-      </label>
+      {!register && (
+        <label>
+          Login as
+          <select value={selectedRole} onChange={e => setSelectedRole(e.target.value)}>
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+            <option value="worker">Worker</option>
+          </select>
+        </label>
+      )}
+      {register && (
+        <label>Register as
+          <select value={selectedRole} onChange={e => setSelectedRole(e.target.value)}>
+            <option value="user">Register as User</option>
+            <option value="admin">Register as Admin (invitation code required)</option>
+          </select>
+        </label>
+      )}
 
       {[['email', 'Email'], ['password', 'Password']].map(field)}
+      {!register && (
+        <p className="forgot-password-link">
+          <Link to="/forgot-password">Forgot Password?</Link>
+        </p>
+      )}
 
       {register && (
         <>
-          {EXTRA.map(field)}
-
-         <MapPicker
+          {EXTRA.filter(([name]) => selectedRole === 'user' || !['address','city','district','state','pincode'].includes(name)).map(field)}
+          {selectedRole === 'admin' && <label>Administrator invitation code<input name="admin_registration_code" type="password" autoComplete="off" required /></label>}
+          {selectedRole === 'user' && <MapPicker
   value={point}
   onChange={setPoint}
   address={address}
   onAddressChange={handleAddressChange}
-/>
+/>}
         </>
       )}
 
@@ -146,7 +162,7 @@ export default function Auth({ register }: { register?: boolean }) {
         {busy
           ? 'Please wait…'
           : register
-          ? 'Register'
+          ? (selectedRole === 'admin' ? 'Register Admin' : 'Register as User')
           : 'Log in'}
       </button>
 

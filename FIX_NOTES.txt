@@ -1,0 +1,13 @@
+JalSankalp - backend assignment diagnostic fix
+
+Changes:
+- Worker assignment now checks for reminder_events on the same MySQL connection before attempting to clear reminder history.
+- If the table is absent from the backend's connected schema, assignment no longer fails solely because reminder_events is missing; the backend logs the actual database, hostname, and port.
+- Backend startup logs the connected MySQL database, hostname, and port to help identify a mismatch between MySQL Workbench and the running API.
+- Added backend/.env.example with placeholders.
+
+Important:
+- The uploaded archive contained backend/.env with database/JWT credentials. This cleaned ZIP intentionally excludes that secret file.
+- Create backend/.env from backend/.env.example and enter your own values locally.
+- Rotate the MySQL password and JWT secret that were shared in chat/archive.
+- This source change was syntax-checked with Node.js. It was not tested against your live MySQL server or browser.

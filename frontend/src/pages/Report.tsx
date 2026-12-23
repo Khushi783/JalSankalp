@@ -1,5 +1,5 @@
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import MapPicker from '../components/MapPicker';
 import {
   api,
@@ -21,17 +21,25 @@ const CATEGORIES = [
 
 export default function Report() {
   const [point, setPoint] = useState<Point | null>(null);
+  const [address, setAddress] = useState('');
+  const [categories, setCategories] = useState(CATEGORIES);
   const [error, setError] = useState('');
   const [aiError, setAiError] = useState('');
   const [aiResult, setAiResult] = useState<AIAnalysisResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState('');
 
+  const handleAddressChange = useCallback((value: string) => setAddress(value), []);
+
+  useEffect(() => {
+    api.get<string[]>('/complaints/categories').then(r => { if (r.data.length) setCategories(r.data); }).catch(() => {});
+  }, []);
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     if (!point) {
-      return setError('Click the map to set the location.');
+      return setError('Enter a full address or click the map to set the location.');
     }
 
     setBusy(true);
@@ -44,19 +52,20 @@ export default function Report() {
 
     data.set('latitude', String(point.latitude));
     data.set('longitude', String(point.longitude));
+    data.set('address', address);
 
     try {
       // Step 1: Save complaint in MySQL
-      const response = await api.post<{ id: number }>(
+      const response = await api.post<{ id: number; possibleDuplicate?: boolean }>(
         '/complaints',
         data
       );
 
       const complaintId = response.data.id;
 
-      setSuccess(
-        `Complaint #${complaintId} submitted successfully!`
-      );
+      setSuccess(response.data.possibleDuplicate
+        ? `Complaint #${complaintId} submitted. A possible repeat issue at another location was flagged for review.`
+        : `Complaint #${complaintId} submitted successfully!`);
 
       // Step 2: Analyse complaint using Gemini AI
       try {
@@ -88,7 +97,7 @@ export default function Report() {
         <label>
           Category
           <select name="category">
-            {CATEGORIES.map(c => (
+            {categories.map(c => (
               <option key={c}>{c}</option>
             ))}
           </select>
@@ -110,10 +119,10 @@ export default function Report() {
 
         <label>
           Address
-          <input name="address" maxLength={255} required />
+          <input name="address" value={address} onChange={e => setAddress(e.target.value)} maxLength={255} required />
         </label>
 
-        <MapPicker value={point} onChange={setPoint} />
+        <MapPicker value={point} onChange={setPoint} address={address} onAddressChange={handleAddressChange} />
 
         {error && <p className="error">{error}</p>}
 

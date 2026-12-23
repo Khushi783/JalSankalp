@@ -30,6 +30,18 @@ type Complaint = {
   assigned_worker_id: number | null;
   severity?: string;
   suggested_action?: string;
+  priority?: 'High' | 'Medium' | 'Low';
+  deadline_days?: number | null;
+  deadline_at?: string | null;
+  resolution_image?: string | null;
+  completion_remarks?: string | null;
+  rejection_remarks?: string | null;
+  verified_at?: string | null;
+  worker_name?: string | null;
+  worker_latitude?: number | null;
+  worker_longitude?: number | null;
+  worker_is_sharing?: number | boolean;
+  worker_location_updated_at?: string | null;
 };
 
 type Worker = {
@@ -37,6 +49,8 @@ type Worker = {
   full_name: string;
   email: string;
   phone?: string;
+  departments?: string | null;
+  department_ids?: string | null;
 };
 
 type Department = {
@@ -64,8 +78,10 @@ type Tab =
   | 'dashboard'
   | 'departments'
   | 'categories'
+  | 'workers'
   | 'complaints'
-  | 'reports';
+  | 'reports'
+  | 'database';
 
 export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>('dashboard');
@@ -78,9 +94,25 @@ export default function AdminDashboard() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [departmentStats, setDepartmentStats] = useState<DepartmentStat[]>([]);
+  const [dbOverview, setDbOverview] = useState<{connected:boolean;database?:string;server_time?:string;tables:{name:string;count:number}[]}>({connected:false,tables:[]});
+  const [dbTable, setDbTable] = useState('users');
+  const [dbSearch, setDbSearch] = useState('');
+  const [dbRows, setDbRows] = useState<Record<string, unknown>[]>([]);
+  const [dbColumns, setDbColumns] = useState<string[]>([]);
+  const [dbTotal, setDbTotal] = useState(0);
+  const [dbLoading, setDbLoading] = useState(false);
+  const [dbError, setDbError] = useState('');
 
   const [selected, setSelected] = useState<Record<number, string>>({});
+  const [assignmentSettings, setAssignmentSettings] = useState<Record<number, { priority: string; deadlineDays: number }>>({});
+  const [workerName, setWorkerName] = useState('');
+  const [workerEmail, setWorkerEmail] = useState('');
+  const [workerPhone, setWorkerPhone] = useState('');
+  const [workerPassword, setWorkerPassword] = useState('');
+  const [workerDepartmentIds, setWorkerDepartmentIds] = useState<string[]>([]);
+  const [workerDepartmentEdits, setWorkerDepartmentEdits] = useState<Record<number, string[]>>({});
   const [filterStatus, setFilterStatus] = useState('All');
+  const [filterPriority, setFilterPriority] = useState('All');
   const [filterDepartment, setFilterDepartment] = useState('All');
 
   const [departmentName, setDepartmentName] = useState('');
@@ -95,29 +127,66 @@ export default function AdminDashboard() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyAssignmentId, setBusyAssignmentId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Load dashboard data
+  // Load each admin resource independently. A failure in worker management
+  // must not prevent complaints, departments or reports from rendering.
   const loadData = async () => {
-    try {
-      const [c, w, d, cat, stats] = await Promise.all([
-        api.get('/admin/complaints'),
-        api.get('/admin/workers'),
-        api.get('/admin/departments'),
-        api.get('/admin/categories'),
-        api.get('/admin/department-stats')
-      ]);
+    const requests = await Promise.allSettled([
+      api.get('/admin/complaints'),
+      api.get('/admin/workers'),
+      api.get('/admin/departments'),
+      api.get('/admin/categories'),
+      api.get('/admin/department-stats')
+    ]);
 
-      setComplaints(c.data);
-      setWorkers(w.data);
-      setDepartments(d.data);
-      setCategories(cat.data);
-      setDepartmentStats(stats.data);
-      setError('');
-    } catch (e) {
-      setError(errorText(e));
-    }
+    const [c, w, d, cat, stats] = requests;
+    const failures: string[] = [];
+
+    if (c.status === 'fulfilled') setComplaints(Array.isArray(c.value.data) ? c.value.data : []);
+    else failures.push(`Complaints: ${errorText(c.reason)}`);
+
+    if (w.status === 'fulfilled') setWorkers(Array.isArray(w.value.data) ? w.value.data : []);
+    else failures.push(`Workers: ${errorText(w.reason)}`);
+
+    if (d.status === 'fulfilled') setDepartments(Array.isArray(d.value.data) ? d.value.data : []);
+    else failures.push(`Departments: ${errorText(d.reason)}`);
+
+    if (cat.status === 'fulfilled') setCategories(Array.isArray(cat.value.data) ? cat.value.data : []);
+    else failures.push(`Categories: ${errorText(cat.reason)}`);
+
+    if (stats.status === 'fulfilled') setDepartmentStats(Array.isArray(stats.value.data) ? stats.value.data : []);
+    else failures.push(`Department reports: ${errorText(stats.reason)}`);
+
+    if (failures.length) setError(failures.join(' | '));
+    else setError('');
   };
+
+  const loadDatabaseOverview = async () => {
+    setDbLoading(true); setDbError('');
+    try {
+      const response = await api.get('/admin/database/overview');
+      setDbOverview(response.data);
+      const available = response.data.tables || [];
+      if (available.length && !available.some((t: {name:string}) => t.name === dbTable)) setDbTable(available[0].name);
+    } catch (e) { setDbError(errorText(e)); setDbOverview({connected:false,tables:[]}); }
+    finally { setDbLoading(false); }
+  };
+
+  const loadDatabaseRows = async (table = dbTable, search = dbSearch) => {
+    setDbLoading(true); setDbError('');
+    try {
+      const response = await api.get(`/admin/database/tables/${encodeURIComponent(table)}`, { params: { search, limit: 50 } });
+      setDbRows(Array.isArray(response.data.rows) ? response.data.rows : []);
+      setDbColumns(Array.isArray(response.data.columns) ? response.data.columns : []);
+      setDbTotal(Number(response.data.total || 0));
+    } catch (e) { setDbRows([]); setDbColumns([]); setDbError(errorText(e)); }
+    finally { setDbLoading(false); }
+  };
+
+  useEffect(() => { if (tab === 'database') { loadDatabaseOverview(); loadDatabaseRows(dbTable, dbSearch); } }, [tab]);
+  useEffect(() => { if (tab === 'database') loadDatabaseRows(dbTable, dbSearch); }, [dbTable]);
 
   useEffect(() => {
     loadData();
@@ -255,21 +324,110 @@ export default function AdminDashboard() {
     }
 
     try {
+      setBusyAssignmentId(complaintId);
+      setError('');
+      const settings = assignmentSettings[complaintId] || { priority: 'Medium', deadlineDays: 15 };
       await api.put(`/admin/complaints/${complaintId}/assign`, {
-        workerId: Number(workerId)
+        workerId: Number(workerId),
+        priority: settings.priority,
+        deadlineDays: Number(settings.deadlineDays)
       });
 
       notify(`Worker assigned to complaint #${complaintId}.`);
       await loadData();
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setBusyAssignmentId(null);
     }
+  };
+
+  const saveWorkerDepartments = async (worker: Worker) => {
+    const currentIds = String(worker.department_ids || '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean);
+    const selectedIds = workerDepartmentEdits[worker.id] ?? currentIds;
+    if (!selectedIds.length) {
+      setError('Select at least one department for every worker.');
+      return;
+    }
+    try {
+      setBusy(true);
+      setError('');
+      await api.put(`/admin/workers/${worker.id}/departments`, {
+        department_ids: selectedIds.map(Number)
+      });
+      notify(`Departments updated for ${worker.full_name}.`);
+      await loadData();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createWorker = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!workerDepartmentIds.length) {
+      setError('Select at least one department for this worker.');
+      return;
+    }
+    try {
+      setBusy(true);
+      setError('');
+      await api.post('/admin/workers', {
+        full_name: workerName.trim(),
+        email: workerEmail.trim().toLowerCase(),
+        phone: workerPhone.trim(),
+        password: workerPassword,
+        department_ids: workerDepartmentIds.map(Number)
+      });
+      setWorkerName('');
+      setWorkerEmail('');
+      setWorkerPhone('');
+      setWorkerPassword('');
+      setWorkerDepartmentIds([]);
+      notify('Worker account created successfully.');
+      await loadData();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyProof = async (id: number) => {
+    if (!window.confirm(`Approve resolution proof for complaint #${id}?`)) return;
+    try { await api.put(`/admin/complaints/${id}/verify`); notify(`Complaint #${id} verified and resolved.`); await loadData(); }
+    catch (e) { setError(errorText(e)); }
+  };
+
+  const rejectProof = async (id: number) => {
+    const reason = window.prompt('Enter the reason for rejecting this proof:');
+    if (!reason?.trim()) return;
+    try { await api.put(`/admin/complaints/${id}/reject`, { reason: reason.trim() }); notify(`Proof for complaint #${id} rejected.`); await loadData(); }
+    catch (e) { setError(errorText(e)); }
   };
 
   // Map complaint category to department
   const getDepartment = (category: string) => {
     return categories.find(c => c.name === category)?.department_name
       || 'General Administration';
+  };
+
+  const getEligibleWorkers = (category: string) => {
+    const matchingDepartmentIds = categories
+      .filter(c => c.name === category)
+      .map(c => Number(c.department_id));
+    if (!matchingDepartmentIds.length) return workers;
+    return workers.filter(worker => {
+      const ids = String(worker.department_ids || '')
+        .split(',')
+        .map(value => Number(value.trim()))
+        .filter(Number.isFinite);
+      return ids.some(id => matchingDepartmentIds.includes(id));
+    });
   };
 
   // Filter complaints
@@ -280,6 +438,7 @@ export default function AdminDashboard() {
     const departmentMatch =
       filterDepartment === 'All' ||
       getDepartment(c.category) === filterDepartment;
+    const priorityMatch = filterPriority === 'All' || (c.priority || 'Medium') === filterPriority;
 
     const searchMatch =
       !searchTerm.trim() ||
@@ -296,7 +455,7 @@ export default function AdminDashboard() {
           .includes(searchTerm.trim().toLowerCase())
       );
 
-    return statusMatch && departmentMatch && searchMatch;
+    return statusMatch && departmentMatch && priorityMatch && searchMatch;
   });
 
   // Complaint totals
@@ -304,6 +463,12 @@ export default function AdminDashboard() {
   const assigned = complaints.filter(c => c.status === 'Assigned').length;
   const inProgress = complaints.filter(c => c.status === 'In Progress').length;
   const resolved = complaints.filter(c => c.status === 'Resolved').length;
+  const pendingVerification = complaints.filter(c => c.status === 'Pending Verification').length;
+  const overdue = complaints.filter(c => c.deadline_at && new Date(c.deadline_at).getTime() < Date.now() && c.status !== 'Resolved').length;
+  const highPriority = complaints.filter(c => c.priority === 'High').length;
+  const mediumPriority = complaints.filter(c => c.priority === 'Medium' || !c.priority).length;
+  const lowPriority = complaints.filter(c => c.priority === 'Low').length;
+  const workload = workers.map(w => ({ ...w, pending_tasks: complaints.filter(c => c.assigned_worker_id === w.id && c.status !== 'Resolved').length, completed_tasks: complaints.filter(c => c.assigned_worker_id === w.id && c.status === 'Resolved').length }));
 
   // Department report
   const departmentsReport = departmentStats.reduce<
@@ -335,6 +500,7 @@ export default function AdminDashboard() {
     { name: 'Pending', value: pending },
     { name: 'Assigned', value: assigned },
     { name: 'In Progress', value: inProgress },
+    { name: 'Pending Verification', value: pendingVerification },
     { name: 'Resolved', value: resolved }
   ].filter(item => item.value > 0);
 
@@ -348,8 +514,10 @@ export default function AdminDashboard() {
     { id: 'dashboard', label: 'Dashboard', icon: '▦' },
     { id: 'departments', label: 'Departments', icon: '▤' },
     { id: 'categories', label: 'Categories', icon: '▧' },
+    { id: 'workers', label: 'Workers', icon: '♙' },
     { id: 'complaints', label: 'Complaints', icon: '◉' },
-    { id: 'reports', label: 'Reports', icon: '▥' }
+    { id: 'reports', label: 'Reports', icon: '▥' },
+    { id: 'database', label: 'Database Management', icon: '▣' }
   ];
 
   return (
@@ -438,7 +606,12 @@ export default function AdminDashboard() {
                 ['Pending', pending],
                 ['Assigned', assigned],
                 ['In Progress', inProgress],
+                ['Pending Verification', pendingVerification],
                 ['Resolved', resolved],
+                ['Overdue', overdue],
+                ['High Priority', highPriority],
+                ['Medium Priority', mediumPriority],
+                ['Low Priority', lowPriority],
                 ['Workers', workers.length]
               ].map(([label, value]) => (
                 <div className="panel admin-stat-card" key={String(label)}>
@@ -447,6 +620,10 @@ export default function AdminDashboard() {
                 </div>
               ))}
             </div>
+            <section className="panel">
+              <h2>Worker workload</h2>
+              {workload.length ? <div className="table-wrap"><table><thead><tr><th>Worker</th><th>Departments</th><th>Active tasks</th><th>Completed</th></tr></thead><tbody>{workload.map(w => <tr key={w.id}><td>{w.full_name}</td><td>{w.departments || 'Unassigned'}</td><td>{w.pending_tasks}</td><td>{w.completed_tasks}</td></tr>)}</tbody></table></div> : <p>No workers created yet.</p>}
+            </section>
             {/* INTERACTIVE COMPLAINT STATUS CHART */}
             <div className="panel admin-chart-panel">
               <h2>Complaint Status Overview</h2>
@@ -721,6 +898,72 @@ export default function AdminDashboard() {
           </>
         )}
 
+        {/* WORKER MANAGEMENT */}
+        {tab === 'workers' && (
+          <>
+            <h2>Worker Management</h2>
+            <form className="panel" onSubmit={createWorker}>
+              <h3>Create Worker Account</h3>
+              <label>Full Name<input value={workerName} onChange={e => setWorkerName(e.target.value)} required /></label>
+              <label>Email<input type="email" value={workerEmail} onChange={e => setWorkerEmail(e.target.value)} required /></label>
+              <label>Phone (10 digits)<input value={workerPhone} onChange={e => setWorkerPhone(e.target.value)} pattern="[0-9]{10}" maxLength={10} required /></label>
+              <label>Temporary Password (minimum 8 characters)<input type="password" value={workerPassword} onChange={e => setWorkerPassword(e.target.value)} minLength={8} required /></label>
+              <label>Departments (select at least one)</label>
+              <div className="worker-department-options">
+                {departments.map(d => <label key={d.id}>
+                  <input type="checkbox" checked={workerDepartmentIds.includes(String(d.id))}
+                    onChange={e => setWorkerDepartmentIds(prev => e.target.checked ? [...prev, String(d.id)] : prev.filter(id => id !== String(d.id)))} /> {d.name}
+                </label>)}
+                {!departments.length && <p className="error">No departments found. Create a department first, then refresh this page.</p>}
+              </div>
+              <button disabled={busy || !departments.length || !workerDepartmentIds.length}>
+                {busy ? 'Creating...' : 'Create Worker'}
+              </button>
+            </form>
+            <h3>Registered Workers ({workers.length})</h3>
+            {workers.map(w => {
+              const currentIds = String(w.department_ids || '')
+                .split(',')
+                .map(value => value.trim())
+                .filter(Boolean);
+              const selectedIds = workerDepartmentEdits[w.id] ?? currentIds;
+              return (
+                <div className="panel" key={w.id}>
+                  <h3>{w.full_name}</h3>
+                  <p>{w.email} · {w.phone}</p>
+                  <p><b>Departments:</b> {w.departments || 'Not assigned'}</p>
+                  <label>Manage worker departments</label>
+                  <div className="worker-department-options">
+                    {departments.map(d => (
+                      <label key={d.id}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(String(d.id))}
+                          onChange={e => setWorkerDepartmentEdits(prev => ({
+                            ...prev,
+                            [w.id]: e.target.checked
+                              ? [...selectedIds, String(d.id)]
+                              : selectedIds.filter(id => id !== String(d.id))
+                          }))}
+                        />
+                        {d.name}
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || !selectedIds.length || selectedIds.join(',') === currentIds.join(',')}
+                    onClick={() => saveWorkerDepartments(w)}
+                  >
+                    Save Departments
+                  </button>
+                </div>
+              );
+            })}
+            {!workers.length && <p>No worker accounts yet. Create the first worker above.</p>}
+          </>
+        )}
+
         {/* COMPLAINT MANAGEMENT */}
         {tab === 'complaints' && (
           <>
@@ -753,8 +996,19 @@ export default function AdminDashboard() {
                   <option>Pending</option>
                   <option>Assigned</option>
                   <option>In Progress</option>
+                  <option>Pending Verification</option>
                   <option>Resolved</option>
                   <option>Rejected</option>
+                </select>
+              </label>
+
+              <label>
+                Filter by Priority
+                <select value={filterPriority} onChange={e => setFilterPriority(e.target.value)}>
+                  <option value="All">All Priorities</option>
+                  <option value="High">High</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Low">Low</option>
                 </select>
               </label>
 
@@ -832,19 +1086,42 @@ export default function AdminDashboard() {
                 >
                   <option value="">Select a worker</option>
 
-                  {workers.map(w => (
+                  {getEligibleWorkers(c.category).map(w => (
                     <option key={w.id} value={w.id}>
-                      {w.full_name} ({w.email})
+                      {w.full_name} ({w.departments || 'Department not set'})
                     </option>
                   ))}
                 </select>
 
+                <label>Priority
+                  <select value={assignmentSettings[c.id]?.priority || c.priority || 'Medium'} onChange={e => setAssignmentSettings(prev => ({ ...prev, [c.id]: { priority: e.target.value, deadlineDays: prev[c.id]?.deadlineDays || c.deadline_days || 15 } }))}>
+                    <option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option>
+                  </select>
+                </label>
+                <label>Deadline
+                  <select value={assignmentSettings[c.id]?.deadlineDays || c.deadline_days || 15} onChange={e => setAssignmentSettings(prev => ({ ...prev, [c.id]: { priority: prev[c.id]?.priority || c.priority || 'Medium', deadlineDays: Number(e.target.value) } }))}>
+                    <option value={15}>15 days</option><option value={21}>21 days</option>
+                  </select>
+                </label>
+                {c.deadline_at && <p><b>Due:</b> {new Date(c.deadline_at).toLocaleString('en-IN')} ({c.deadline_days || '—'} days)</p>}
+                {c.worker_name && <p><b>Assigned worker:</b> {c.worker_name}</p>}
+                {c.worker_is_sharing && c.worker_latitude != null && c.worker_longitude != null && <p><a href={`https://www.google.com/maps?q=${c.worker_latitude},${c.worker_longitude}`} target="_blank" rel="noreferrer">View worker live location</a>{c.worker_location_updated_at ? ` · Updated ${new Date(c.worker_location_updated_at).toLocaleTimeString('en-IN')}` : ''}</p>}
+                {c.resolution_image && <div><p><b>Worker resolution proof:</b></p><img src={fileUrl(c.resolution_image)} alt={`Resolution proof for complaint ${c.id}`} style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} /><p><b>Worker remarks:</b> {c.completion_remarks || 'No remarks provided.'}</p></div>}
+                {c.rejection_remarks && <p className="error"><b>Previous rejection:</b> {c.rejection_remarks}</p>}
+                {c.verified_at && <p><b>Verified at:</b> {new Date(c.verified_at).toLocaleString('en-IN')}</p>}
+                {c.status === 'Pending Verification' && <div className="proof-actions"><button type="button" onClick={() => verifyProof(c.id)}>Approve & Resolve</button><button type="button" onClick={() => rejectProof(c.id)}>Reject Proof</button></div>}
+
+                {!getEligibleWorkers(c.category).length && categories.some(cat => cat.name === c.category) && (
+                  <p className="error">
+                    No worker is assigned to the {getDepartment(c.category)} department. Create a worker or update an existing worker's department in the Workers tab.
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={() => assign(c.id)}
-                  disabled={!workers.length}
+                  disabled={!getEligibleWorkers(c.category).length || ['Resolved', 'Pending Verification'].includes(c.status) || busyAssignmentId === c.id}
                 >
-                  Assign Worker
+                  {busyAssignmentId === c.id ? 'Assigning...' : 'Assign Worker'}
                 </button>
               </div>
             ))}
@@ -902,6 +1179,40 @@ export default function AdminDashboard() {
               </div>
             ))}
           </>
+        )}
+
+        {tab === 'database' && (
+          <section className="db-monitor">
+            <h2>Database Management</h2>
+            <p>Read-only view of the MySQL database connected to JalSankalp. Only administrators can access this section.</p>
+            <div className="panel">
+              <h3>Database connection</h3>
+              <p><b>Status:</b> <span className={dbOverview.connected ? 'db-online' : 'db-offline'}>{dbOverview.connected ? 'Connected' : 'Not connected / unavailable'}</span></p>
+              <p><b>Database:</b> {dbOverview.database || '—'}</p>
+              <p><b>Server time:</b> {dbOverview.server_time ? new Date(dbOverview.server_time).toLocaleString() : '—'}</p>
+              <button type="button" disabled={dbLoading} onClick={async () => { await loadDatabaseOverview(); await loadDatabaseRows(); }}>{dbLoading ? 'Refreshing…' : '↻ Refresh database'}</button>
+            </div>
+            {dbError && <p className="error">{dbError}</p>}
+            <h3>Database tables</h3>
+            <div className="admin-stats-grid">
+              {dbOverview.tables.map(t => <button type="button" className="admin-stat-card db-table-card" key={t.name} onClick={() => { setDbTable(t.name); setDbSearch(''); loadDatabaseRows(t.name, ''); }}><span>{t.name}</span><strong>{t.count}</strong><small>records · View records</small></button>)}
+            </div>
+            <div className="panel">
+              <div className="db-toolbar">
+                <label>Choose table <select value={dbTable} onChange={e => setDbTable(e.target.value)}>{dbOverview.tables.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select></label>
+                <label>Search records <input value={dbSearch} onChange={e => setDbSearch(e.target.value)} placeholder="Search text in this table" /></label>
+                <button type="button" disabled={dbLoading} onClick={() => loadDatabaseRows(dbTable, dbSearch)}>Search</button>
+              </div>
+              <p>Showing up to 50 records · Matching records: <b>{dbTotal}</b></p>
+              <div className="db-table-wrap">
+                <table className="db-record-table"><thead><tr>{dbColumns.map(c => <th key={c}>{c}</th>)}</tr></thead><tbody>
+                  {dbRows.map((row, i) => <tr key={String(row.id ?? i)}>{dbColumns.map(c => <td key={c}>{row[c] === null || row[c] === undefined ? '—' : typeof row[c] === 'object' ? JSON.stringify(row[c]) : String(row[c])}</td>)}</tr>)}
+                  {!dbRows.length && <tr><td colSpan={Math.max(1, dbColumns.length)}>{dbLoading ? 'Loading records…' : 'No records found.'}</td></tr>}
+                </tbody></table>
+              </div>
+              <small>For safety, this page does not expose passwords or provide direct SQL / delete operations.</small>
+            </div>
+          </section>
         )}
 
       </main>

@@ -164,13 +164,29 @@ export default function WorkerDashboard() {
     const watchId = navigator.geolocation.watchPosition(
       async position => {
         const task = items.find(item => item.id === id);
-        if (task) {
-          const rad = (value: number) => value * Math.PI / 180;
-          const dLat = rad(task.latitude - position.coords.latitude);
-          const dLon = rad(task.longitude - position.coords.longitude);
-          const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(position.coords.latitude)) * Math.cos(rad(task.latitude)) * Math.sin(dLon / 2) ** 2;
-          setDistances(prev => ({ ...prev, [id]: 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) }));
-        }
+        
+if (task && task.latitude != null && task.longitude != null) {
+  const taskLat = Number(task.latitude);
+  const taskLon = Number(task.longitude);
+
+  if (Number.isFinite(taskLat) && Number.isFinite(taskLon)) {
+    const rad = (value: number) => value * Math.PI / 180;
+    const dLat = rad(taskLat - position.coords.latitude);
+    const dLon = rad(taskLon - position.coords.longitude);
+
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(rad(position.coords.latitude)) *
+      Math.cos(rad(taskLat)) *
+      Math.sin(dLon / 2) ** 2;
+
+    setDistances(prev => ({
+      ...prev,
+      [id]: 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    }));
+  }
+}
+
         const now = Date.now();
 
         // Send the first location immediately, then every 10 seconds.

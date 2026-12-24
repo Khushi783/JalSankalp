@@ -18,9 +18,12 @@ exports.allComplaints = async (req, res) => {
     LEFT JOIN (SELECT name, MIN(department_id) AS department_id FROM categories GROUP BY name) cat ON cat.name = c.category
     LEFT JOIN departments d ON d.id = cat.department_id
     LEFT JOIN worker_locations wl ON wl.complaint_id = c.id AND wl.is_sharing = TRUE
-    LEFT JOIN ai_analysis a ON a.id = (
-      SELECT MAX(id) FROM ai_analysis WHERE complaint_id = c.id
-    )
+    LEFT JOIN (
+      SELECT complaint_id, MAX(id) AS latest_id
+      FROM ai_analysis
+      GROUP BY complaint_id
+    ) latest_a ON latest_a.complaint_id = c.id
+    LEFT JOIN ai_analysis a ON a.id = latest_a.latest_id
     ORDER BY CASE c.priority WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 ELSE 4 END, c.deadline_at ASC, c.id DESC
   `);
   res.json(rows);

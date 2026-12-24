@@ -460,7 +460,7 @@ export default function AdminDashboard() {
 
   // Complaint totals
   const pending = complaints.filter(c => c.status === 'Pending').length;
-  const assigned = complaints.filter(c => c.status === 'Assigned').length;
+ const assigned = complaints.filter(c => c.assigned_worker_id != null).length;
   const inProgress = complaints.filter(c => c.status === 'In Progress').length;
   const resolved = complaints.filter(c => c.status === 'Resolved').length;
   const pendingVerification = complaints.filter(c => c.status === 'Pending Verification').length;

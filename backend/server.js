@@ -14,7 +14,23 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 24) {
   process.exit(1);
 }
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }), express.json({ limit: '1mb' }));
+const allowedOrigins = new Set([
+  process.env.CLIENT_URL,
+  'https://jal-sankalp-gamma.vercel.app',
+  'http://localhost:5173',
+  'https://localhost',
+  'capacitor://localhost'
+].filter(Boolean));
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`CORS blocked for origin: ${origin}`));
+  },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}), express.json({ limit: '1mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.get('/api/health', (req, res) => res.json({ status: 'ok', service: 'JalSankalp API' }));
 app.use('/api/auth', require('./routes/authRoutes'));

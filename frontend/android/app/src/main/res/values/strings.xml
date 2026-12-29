@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JalSankalp</string>
+    <string name="title_activity_main">JalSankalp</string>
+    <string name="package_name">com.jalsankalp.app</string>
+    <string name="custom_url_scheme">com.jalsankalp.app</string>
+</resources>

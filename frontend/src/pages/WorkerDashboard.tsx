@@ -33,6 +33,7 @@ type Assignment = {
   status: string;
   citizen_name: string;
   citizen_phone: string;
+  citizen_email: string;
   priority?: string;
   deadline_days?: number | null;
   deadline_at?: string | null;
@@ -260,6 +261,7 @@ if (task && task.latitude != null && task.longitude != null) {
           <p>{c.description}</p>
           <p><b>Citizen:</b> {c.citizen_name}</p>
           <p><b>Phone:</b> {c.citizen_phone}</p>
+          <p><b>Email:</b> {c.citizen_email}</p>
           <p><b>Location:</b> {c.address}</p>
           <p><b>Status:</b> {c.status}</p>
 

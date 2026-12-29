@@ -8,3 +8,10 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 *.log
 .DS_Store
+/jalsankalp-release-key.jks
+/backend/controllers/adminController.js.before-tidb-fix.bak
+/frontend/android/.idea/
+/frontend/android/local.properties
+/frontend/android/app/release/
+/frontend/android/.gradle/
+/frontend/android/**/build/

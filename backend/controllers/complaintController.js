@@ -230,6 +230,8 @@ exports.timeline = async (req, res) => {
 };
 
 exports.deleteImage = async (req, res) => {
+  
+exports.deleteImage = async (req, res) => {
   const complaintId = Number(req.params.id);
 
   if (!Number.isInteger(complaintId) || complaintId <= 0) {
@@ -277,3 +279,105 @@ exports.deleteImage = async (req, res) => {
     message: 'Complaint image deleted successfully.'
   });
 };
+
+exports.workerLocation = async (req, res) => {
+  const complaintId = Number(req.params.id);
+
+  if (!Number.isInteger(complaintId) || complaintId <= 0) {
+    return res.status(400).json({
+      message: 'Invalid complaint ID.'
+    });
+  }
+
+  const [owned] = await db.execute(
+    `SELECT c.id
+     FROM complaints c
+     LEFT JOIN complaint_reports cr ON cr.complaint_id = c.id
+     WHERE c.id = ?
+       AND (c.user_id = ? OR cr.user_id = ?)
+     LIMIT 1`,
+    [complaintId, req.user.id, req.user.id]
+  );
+
+  if (!owned.length) {
+    return res.status(404).json({
+      message: 'Complaint not found.'
+    });
+  }
+
+  const [rows] = await db.execute(
+    `SELECT latitude, longitude, is_sharing, updated_at
+     FROM worker_locations
+     WHERE complaint_id = ?
+     LIMIT 1`,
+    [complaintId]
+  );
+
+  if (!rows.length) {
+    return res.json({
+      is_sharing: false,
+      latitude: null,
+      longitude: null,
+      updated_at: null
+    });
+  }
+
+  res.json({
+    is_sharing: Boolean(rows[0].is_sharing),
+    latitude: rows[0].latitude,
+    longitude: rows[0].longitude,
+    updated_at: rows[0].updated_at
+  });
+};
+}
+
+exports.workerLocation = async (req, res) => {
+  const complaintId = Number(req.params.id);
+
+  if (!Number.isInteger(complaintId) || complaintId <= 0) {
+    return res.status(400).json({
+      message: 'Invalid complaint ID.'
+    });
+  }
+
+  const [owned] = await db.execute(
+    `SELECT c.id
+     FROM complaints c
+     LEFT JOIN complaint_reports cr ON cr.complaint_id = c.id
+     WHERE c.id = ?
+       AND (c.user_id = ? OR cr.user_id = ?)
+     LIMIT 1`,
+    [complaintId, req.user.id, req.user.id]
+  );
+
+  if (!owned.length) {
+    return res.status(404).json({
+      message: 'Complaint not found.'
+    });
+  }
+
+  const [rows] = await db.execute(
+    `SELECT latitude, longitude, is_sharing, updated_at
+     FROM worker_locations
+     WHERE complaint_id = ?
+     LIMIT 1`,
+    [complaintId]
+  );
+
+  if (!rows.length) {
+    return res.json({
+      is_sharing: false,
+      latitude: null,
+      longitude: null,
+      updated_at: null
+    });
+  }
+
+  res.json({
+    is_sharing: Boolean(rows[0].is_sharing),
+    latitude: rows[0].latitude,
+    longitude: rows[0].longitude,
+    updated_at: rows[0].updated_at
+  });
+};
+

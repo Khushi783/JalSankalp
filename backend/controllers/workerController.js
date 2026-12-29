@@ -4,7 +4,7 @@ const path = require('path');
 
 exports.myAssignments = async (req, res) => {
   const [rows] = await db.execute(`
-    SELECT c.*, u.full_name AS citizen_name, u.phone AS citizen_phone, d.name AS department_name
+    SELECT c.*, u.full_name AS citizen_name, u.phone AS citizen_phone, u.email AS citizen_email, d.name AS department_name
     FROM complaints c JOIN users u ON u.id = c.user_id
     LEFT JOIN (SELECT name, MIN(department_id) AS department_id FROM categories GROUP BY name) cat ON cat.name = c.category
     LEFT JOIN departments d ON d.id = cat.department_id
@@ -51,16 +51,69 @@ exports.uploadResolutionProof = async (req, res) => {
   } catch (err) { removeUpload(); throw err; }
 };
 
+
 exports.updateLocation = async (req, res) => {
-  const complaintId = Number(req.params.id), latitude = Number(req.body.latitude), longitude = Number(req.body.longitude);
-  if (!Number.isInteger(complaintId) || complaintId <= 0 || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-    return res.status(400).json({ message: 'Invalid complaint ID or location.' });
+  const complaintId = Number(req.params.id);
+  const latitude = Number(req.body.latitude);
+  const longitude = Number(req.body.longitude);
+
+  if (
+    !Number.isInteger(complaintId) ||
+    complaintId <= 0 ||
+    !Number.isFinite(latitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    !Number.isFinite(longitude) ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return res.status(400).json({
+      message: 'Invalid complaint ID or location.'
+    });
   }
-  const [rows] = await db.execute('SELECT id FROM complaints WHERE id = ? AND assigned_worker_id = ?', [complaintId, req.user.id]);
-  if (!rows.length) return res.status(403).json({ message: 'This complaint is not assigned to you.' });
-  await db.execute(`INSERT INTO worker_locations (complaint_id, worker_id, latitude, longitude, is_sharing)
-    VALUES (?, ?, ?, ?, TRUE) ON DUPLICATE KEY UPDATE worker_id = VALUES(worker_id), latitude = VALUES(latitude), longitude = VALUES(longitude), is_sharing = TRUE, updated_at = CURRENT_TIMESTAMP`,
-    [complaintId, req.user.id, latitude, longitude]);
+
+  const [rows] = await db.execute(
+    `SELECT c.user_id, wl.is_sharing
+     FROM complaints c
+     LEFT JOIN worker_locations wl ON wl.complaint_id = c.id
+     WHERE c.id = ? AND c.assigned_worker_id = ?`,
+    [complaintId, req.user.id]
+  );
+
+  if (!rows.length) {
+    return res.status(403).json({
+      message: 'This complaint is not assigned to you.'
+    });
+  }
+
+  const wasSharing = Number(rows[0].is_sharing) === 1;
+
+  await db.execute(
+    `INSERT INTO worker_locations
+      (complaint_id, worker_id, latitude, longitude, is_sharing)
+     VALUES (?, ?, ?, ?, TRUE)
+     ON DUPLICATE KEY UPDATE
+       worker_id = VALUES(worker_id),
+       latitude = VALUES(latitude),
+       longitude = VALUES(longitude),
+       is_sharing = TRUE,
+       updated_at = CURRENT_TIMESTAMP`,
+    [complaintId, req.user.id, latitude, longitude]
+  );
+
+  if (!wasSharing) {
+    await db.execute(
+      `INSERT INTO notifications
+        (user_id, complaint_id, title, message, notification_type)
+       VALUES (?, ?, 'Worker location sharing started', ?, 'Location')`,
+      [
+        rows[0].user_id,
+        complaintId,
+        `Your assigned worker has started sharing live location for complaint #${complaintId}.`
+      ]
+    );
+  }
+
   res.json({ message: 'Live location updated.' });
 };
 

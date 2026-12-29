@@ -33,6 +33,7 @@ const upload = multer({
 router.use(require('../middleware/authMiddleware'));
 
 router.get('/', c.mine);
+router.get('/:id/worker-location', c.workerLocation);
 router.get('/:id/timeline', c.timeline);
 router.get('/categories', c.listCategories);
 router.post('/', upload.single('image'), c.create);

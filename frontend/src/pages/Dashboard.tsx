@@ -437,12 +437,18 @@ export default function Dashboard() {
 
             <p>
               <a
-                href={`https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open exact complaint location ↗
-              </a>
+  href={
+    workerLocations[c.id]?.is_sharing &&
+    workerLocations[c.id]?.latitude != null &&
+    workerLocations[c.id]?.longitude != null
+      ? `https://www.google.com/maps/dir/?api=1&origin=${workerLocations[c.id].latitude},${workerLocations[c.id].longitude}&destination=${c.latitude},${c.longitude}&travelmode=driving`
+      : `https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}`
+  }
+  target="_blank"
+  rel="noreferrer"
+>
+  View Exact Location ↗
+</a>
             </p>
 
             {c.user_resolution_image && (
